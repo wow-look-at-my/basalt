@@ -51,6 +51,7 @@ if [ -n "${MODEL_PATH}" ] && [ -f "${MODEL_PATH}" ]; then
         MIGRATED_PATH="${CACHE_ROOT}/$(basename "${MODEL_PATH%.basalt}").v2.basalt"
         if [ ! -f "${MIGRATED_PATH}" ]; then
             echo "[hf-entrypoint] migrating v1 pack ${MODEL_PATH} -> ${MIGRATED_PATH}" >&2
+            df -h "${CACHE_ROOT}" >&2 || true
             /opt/basalt/.venv/bin/python /opt/basalt/tools/migrations/basalt_v1_to_v2.py "${MODEL_PATH}" "${MIGRATED_PATH}"
         fi
         MODEL_PATH="${MIGRATED_PATH}"
