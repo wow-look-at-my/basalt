@@ -20,7 +20,7 @@ env:
 jobs:
   lint-and-test:
     if: github.repository != 'jesdga95/basalt'
-    runs-on: ${{ github.event.repository.visibility == 'public' && 'ubuntu-24.04' || vars.CI_RUNNER || 'ubuntu-24.04' }}
+    runs-on: ${{ github.event.repository.visibility == 'public' && 'ubuntu-latest' || vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
@@ -48,7 +48,7 @@ jobs:
 
   build-and-push-hf-image:
     if: github.repository != 'jesdga95/basalt'
-    runs-on: ${{ github.event.repository.visibility == 'public' && 'ubuntu-24.04' || vars.CI_RUNNER_DIND || 'ubuntu-24.04' }}
+    runs-on: ${{ github.event.repository.visibility == 'public' && 'ubuntu-latest' || vars.CI_RUNNER_DIND || 'ubuntu-latest' }}
     timeout-minutes: 20
     permissions:
       id-token: write
