@@ -34,10 +34,8 @@ jobs:
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: "3.12"
-          cache: pip
-          cache-dependency-path: requirements-test.txt
       - name: Install Python dependencies
-        run: python -m pip install -r requirements-test.txt pytest pytest-xdist
+        run: python -m pip install --no-cache-dir -r requirements-test.txt pytest pytest-xdist
       - name: Server tests
         run: python -m pytest serve/tests -n auto --dist worksteal -q
       - name: Web UI tests
@@ -47,32 +45,30 @@ jobs:
       - name: Migration tests
         run: python -m unittest discover -s tools/migrations -p "test_*.py"
 
-  build-and-push-hf-image:
+  compile-shard:
     if: github.repository != 'jesdga95/basalt'
-    runs-on: ${{ github.event.repository.visibility == 'public' && 'ubuntu-24.04' || vars.CI_RUNNER_DIND || 'ubuntu-24.04' }}
-    timeout-minutes: 120
-    permissions:
-      id-token: write
-      contents: read
-      packages: write
+    strategy:
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+    runs-on: ${{ github.event.repository.visibility == 'public' && 'ubuntu-24.04' || vars.CI_RUNNER || 'ubuntu-24.04' }}
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
 
-      - uses: ./.github/actions/toolchain
-        with:
-          cuda-version: ${{ env.CUDA_VERSION }}
-          cache-key: fork-qwen4exp-ubuntu-24.04
-
-      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
-        with:
-          python-version: "3.12"
-          cache: pip
-          cache-dependency-path: requirements.txt
-
-      - name: Install Python dependencies
-        run: python -m pip install -r requirements.txt
+      - name: Install CUDA 13.0 toolkit
+        run: |
+          set -euo pipefail
+          wget -q "https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2404/x86_64/cuda-keyring_1.1-1_all.deb"
+          sudo dpkg -i cuda-keyring_1.1-1_all.deb
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build \
+            cuda-nvcc-13-0 cuda-cuobjdump-13-0 cuda-nvdisasm-13-0 cuda-cudart-dev-13-0 cuda-crt-13-0 cuda-cccl-13-0 cuda-nvrtc-dev-13-0 libcublas-dev-13-0
+          echo /usr/local/cuda-13.0/lib64 | sudo tee /etc/ld.so.conf.d/cuda-13.0.conf >/dev/null
+          sudo ldconfig
+          echo /usr/local/cuda-13.0/bin >> "$GITHUB_PATH"
+          echo CUDA_PATH=/usr/local/cuda-13.0 >> "$GITHUB_ENV"
 
       - name: Configure
         run: >
@@ -82,12 +78,85 @@ jobs:
           -DBUILD_TESTING=OFF
           -DBASALT_MODELS=qwen4exp
           -DCMAKE_CUDA_ARCHITECTURES=120
-          -DCMAKE_C_COMPILER_LAUNCHER=ccache
-          -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
-          -DCMAKE_CUDA_COMPILER_LAUNCHER=ccache
 
-      - name: Build
-        run: cmake --build build -j "$(nproc)"
+      - name: Compile shard ${{ matrix.shard }}/8
+        env:
+          TOTAL_SHARDS: 8
+        run: |
+          set -euo pipefail
+          mapfile -t OBJS < <(
+            ninja -C build -n -v basalt basalt-vision \
+              | grep -oE '(CMakeFiles|tools/vision/CMakeFiles)/[^ ]+\.(o|obj)\b' \
+              | grep -v '^CMakeFiles/model_qwen4exp\.dir/' \
+              | sort -u \
+              | awk -v s="${{ matrix.shard }}" -v n="$TOTAL_SHARDS" '(NR - 1) % n == s'
+          )
+          echo "Shard ${{ matrix.shard }}: compiling ${#OBJS[@]} objects"
+          if [ "${#OBJS[@]}" -gt 0 ]; then
+            ninja -C build -j "$(nproc)" "${OBJS[@]}"
+            tar -cf "shard-${{ matrix.shard }}.tar" -C build "${OBJS[@]}"
+          else
+            tar -cf "shard-${{ matrix.shard }}.tar" --files-from /dev/null
+          fi
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: basalt-objs-${{ matrix.shard }}
+          path: shard-${{ matrix.shard }}.tar
+          retention-days: 1
+
+  build-and-push-hf-image:
+    if: github.repository != 'jesdga95/basalt'
+    needs: compile-shard
+    runs-on: ${{ github.event.repository.visibility == 'public' && 'ubuntu-24.04' || vars.CI_RUNNER_DIND || 'ubuntu-24.04' }}
+    timeout-minutes: 30
+    permissions:
+      id-token: write
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Install CUDA 13.0 toolkit
+        run: |
+          set -euo pipefail
+          wget -q "https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2404/x86_64/cuda-keyring_1.1-1_all.deb"
+          sudo dpkg -i cuda-keyring_1.1-1_all.deb
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build \
+            cuda-nvcc-13-0 cuda-cuobjdump-13-0 cuda-nvdisasm-13-0 cuda-cudart-dev-13-0 cuda-crt-13-0 cuda-cccl-13-0 cuda-nvrtc-dev-13-0 libcublas-dev-13-0
+          echo /usr/local/cuda-13.0/lib64 | sudo tee /etc/ld.so.conf.d/cuda-13.0.conf >/dev/null
+          sudo ldconfig
+          echo /usr/local/cuda-13.0/bin >> "$GITHUB_PATH"
+          echo CUDA_PATH=/usr/local/cuda-13.0 >> "$GITHUB_ENV"
+
+      - name: Configure
+        run: >
+          cmake -S . -B build -G Ninja
+          -DCMAKE_BUILD_TYPE=Release
+          -DWERROR=ON
+          -DBUILD_TESTING=OFF
+          -DBASALT_MODELS=qwen4exp
+          -DCMAKE_CUDA_ARCHITECTURES=120
+
+      - name: Download compiled object shards
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: basalt-objs-*
+          path: shards
+          merge-multiple: true
+
+      - name: Extract objects and link basalt + basalt-vision
+        run: |
+          set -euo pipefail
+          ninja -C build git_stamp
+          for f in shards/shard-*.tar; do
+            tar -xf "$f" -C build
+          done
+          find build -type f \( -name '*.o' -o -name '*.obj' \) -exec touch {} +
+          ninja -C build -j "$(nproc)" basalt basalt-vision
 
       - name: Verify binaries
         run: |
@@ -131,8 +200,6 @@ jobs:
           tags: ${{ steps.tags.outputs.tags }}
           build-args: |
             CUDA_TAG=13.0.2
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
