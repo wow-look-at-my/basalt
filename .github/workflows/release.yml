@@ -30,6 +30,7 @@ env:
 
 jobs:
   build:
+    if: github.repository == 'jesdga95/basalt'
     strategy:
       fail-fast: false
       matrix:
