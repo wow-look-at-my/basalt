@@ -1,0 +1,42 @@
+# syntax=docker/dockerfile:1
+#
+# Hugging Face Inference Endpoints image for Basalt on CUDA 13.0 runtime.
+# Uses the official Basalt Linux x64 (sm_120, CUDA 13.0) release archive so
+# container builds complete in ~1-2 minutes without recompiling CUDA kernels.
+
+ARG CUDA_TAG=13.0.2
+ARG BASALT_RELEASE=v0.7.1
+
+FROM nvidia/cuda:${CUDA_TAG}-runtime-ubuntu24.04
+
+ARG BASALT_RELEASE
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        ca-certificates curl libavcodec60 libavformat60 libavutil58 libswscale7 python3 python3-venv \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /opt/basalt
+
+RUN curl -fsSL "https://github.com/jesdga95/basalt/releases/download/${BASALT_RELEASE}/basalt-${BASALT_RELEASE}-linux-x64.tar.gz" \
+    | tar -xz --strip-components=1 -C /opt/basalt
+
+# Include v1->v2 migration tools from this repo (release archives omit tools/convert/hc8.py and basalt_v1_to_v2.py).
+COPY tools/migrations/basalt_v1_to_v2.py /opt/basalt/tools/migrations/basalt_v1_to_v2.py
+COPY tools/convert/hc8.py /opt/basalt/tools/convert/hc8.py
+COPY docker/patch_ready.py /tmp/patch_ready.py
+COPY docker/hf-entrypoint.sh /usr/local/bin/hf-entrypoint.sh
+
+RUN python3 -m venv /opt/basalt/.venv \
+    && /opt/basalt/.venv/bin/pip install --no-cache-dir -r /opt/basalt/requirements.txt \
+    && /opt/basalt/.venv/bin/python /tmp/patch_ready.py /opt/basalt/serve/handler.py \
+    && rm -f /tmp/patch_ready.py \
+    && chmod +x /usr/local/bin/hf-entrypoint.sh /opt/basalt/bin/*
+
+ENV HOME=/tmp/basalt-data \
+    PYTHONUNBUFFERED=1 \
+    PATH=/opt/basalt/bin:$PATH
+
+EXPOSE 8080
+
+ENTRYPOINT ["/usr/local/bin/hf-entrypoint.sh"]

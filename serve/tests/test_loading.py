@@ -128,11 +128,15 @@ class Loading(unittest.TestCase):
         self.svc.start_load()
         t, out = self.in_thread(self.chat)               # sent during the load
         self.wait_loading()
+        with self.assertRaises(urllib.error.HTTPError) as exc:
+            urllib.request.urlopen(self.base + "/ready", timeout=5)
+        self.assertEqual(exc.exception.code, 503)
         with urllib.request.urlopen(self.base + "/", timeout=5) as r:     # the page is up
             self.assertEqual(r.status, 200)
         self.assertTrue(t.is_alive())                    # held, not answered
         self.finish(t, out)
         self.assertTrue(ready.wait(5))
+        self.assertEqual(self.get("/ready")["status"], "ready")
 
     def test_open_waits_for_the_load_and_fires_once(self):
         opened, ready = [], threading.Event()
