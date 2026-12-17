@@ -35,6 +35,7 @@ env:
 jobs:
   # native=true when the builds must run: always outside pull requests, else when a changed file is not one of the Python-only paths below
   changes:
+    if: github.repository == 'jesdga95/basalt'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
@@ -92,6 +93,7 @@ jobs:
           echo "models=$models" | tee -a "$GITHUB_OUTPUT"
 
   lint:
+    if: github.repository == 'jesdga95/basalt'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
