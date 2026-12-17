@@ -604,6 +604,18 @@ def make_handler(target: Service | Router):
                                  "images": shown.vision is not None, "api_key": bool(shared.api_key),
                                  "loaded": shown.loaded(), "loading": shown.loading, "service": "basalt",
                                  "percent": load.get("percent") if load else None, "swap": router.swap_status()})
+            elif path in ("/ready", "/api/ready"):
+                if router.registering and not router.services:
+                    return self._json(503, {"status": "starting", "service": "basalt", "loaded": False,
+                                            "startup": router.registry.status()}, {"Retry-After": str(RETRY_AFTER_S)})
+                shown = router.shown()
+                load = shown.load_progress()
+                ready = shown.loaded() and not shown.loading and shown.boot_error is None
+                code = 200 if ready else 503
+                headers = None if ready else {"Retry-After": str(RETRY_AFTER_S)}
+                self._json(code, {"status": "ready" if ready else "loading", "max_context": shown.engine.max_context,
+                                  "model": shown.model, "loaded": shown.loaded(), "loading": shown.loading,
+                                  "service": "basalt", "percent": load.get("percent") if load else None}, headers)
             elif path == "/status":
                 if not self._authorized():                  # it shows the last answer's tail
                     return
