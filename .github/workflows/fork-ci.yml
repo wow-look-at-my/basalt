@@ -15,7 +15,7 @@ permissions:
 
 env:
   CUDA_VERSION: "13.0.2"
-  BASALT_RELEASE: "v0.7.1"
+  BASALT_RELEASE: "v0.10.0"
 
 jobs:
   lint-and-test:
@@ -99,10 +99,10 @@ jobs:
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
 
-      - name: Smoke test container binary and /ready patch
+      - name: Smoke test container binary and Python environment
         run: |
           set -euo pipefail
           IMAGE="${{ steps.tags.outputs.image }}:hf-${GITHUB_SHA::7}"
           docker pull "$IMAGE"
           docker run --rm --entrypoint /opt/basalt/bin/basalt "$IMAGE" --version
-          docker run --rm --entrypoint /opt/basalt/.venv/bin/python "$IMAGE" -c 'import serve.handler; assert "/ready" in open("/opt/basalt/serve/handler.py").read(); print("ready route ok")'
+          docker run --rm --entrypoint /opt/basalt/.venv/bin/python "$IMAGE" -c 'import serve.handler; print("handler ok")'

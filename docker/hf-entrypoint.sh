@@ -44,20 +44,6 @@ if [ "${HAS_MODEL_OR_CONFIG}" = false ]; then
     fi
 fi
 
-# Auto-migrate BASALTMF v1 packs into writable scratch when needed (Basalt requires v2).
-if [ -n "${MODEL_PATH}" ] && [ -f "${MODEL_PATH}" ]; then
-    PACK_VER=$(/opt/basalt/.venv/bin/python -c 'import struct,sys; b=open(sys.argv[1],"rb").read(12); print(struct.unpack("<I", b[8:12])[0] if b[:8]==b"BASALTMF" else 0)' "${MODEL_PATH}")
-    if [ "${PACK_VER}" = "1" ]; then
-        MIGRATED_PATH="${CACHE_ROOT}/$(basename "${MODEL_PATH%.basalt}").v2.basalt"
-        if [ ! -f "${MIGRATED_PATH}" ]; then
-            echo "[hf-entrypoint] migrating v1 pack ${MODEL_PATH} -> ${MIGRATED_PATH}" >&2
-            df -h "${CACHE_ROOT}" >&2 || true
-            /opt/basalt/.venv/bin/python /opt/basalt/tools/migrations/basalt_v1_to_v2.py "${MODEL_PATH}" "${MIGRATED_PATH}"
-        fi
-        MODEL_PATH="${MIGRATED_PATH}"
-    fi
-fi
-
 PORT="${PORT:-8080}"
 CMD=(basalt serve --host 0.0.0.0 --port "${PORT}" --allowed-host '*')
 if [ "${HAS_MODEL_OR_CONFIG}" = false ]; then

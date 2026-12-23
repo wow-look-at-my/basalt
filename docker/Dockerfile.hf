@@ -5,11 +5,15 @@
 # container builds complete in ~1-2 minutes without recompiling CUDA kernels.
 
 ARG CUDA_TAG=13.0.2
-ARG BASALT_RELEASE=v0.7.1
+ARG BASALT_RELEASE=v0.10.0
+ARG UV_VERSION=0.12.19
+ARG UV_SHA256=23bf5552d220e0842b65c862097b2ebaeba0064b74eda5e565e77fd25969d8c8
 
 FROM nvidia/cuda:${CUDA_TAG}-runtime-ubuntu24.04
 
 ARG BASALT_RELEASE
+ARG UV_VERSION
+ARG UV_SHA256
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
@@ -21,17 +25,18 @@ WORKDIR /opt/basalt
 RUN curl -fsSL "https://github.com/jesdga95/basalt/releases/download/${BASALT_RELEASE}/basalt-${BASALT_RELEASE}-linux-x64.tar.gz" \
     | tar -xz --strip-components=1 -C /opt/basalt
 
-# Include v1->v2 migration tools from this repo (release archives omit tools/convert/hc8.py and basalt_v1_to_v2.py).
-COPY tools/migrations/basalt_v1_to_v2.py /opt/basalt/tools/migrations/basalt_v1_to_v2.py
-COPY tools/convert/hc8.py /opt/basalt/tools/convert/hc8.py
-COPY docker/patch_ready.py /tmp/patch_ready.py
+RUN curl -fsSL "https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/uv-x86_64-unknown-linux-gnu.tar.gz" \
+        -o /tmp/uv.tar.gz \
+    && echo "${UV_SHA256}  /tmp/uv.tar.gz" | sha256sum -c - \
+    && tar -xzf /tmp/uv.tar.gz --strip-components=1 -C /usr/local/bin uv-x86_64-unknown-linux-gnu/uv \
+    && rm -f /tmp/uv.tar.gz
+
+RUN uv sync --locked --inexact \
+    && uv cache clean
+
 COPY docker/hf-entrypoint.sh /usr/local/bin/hf-entrypoint.sh
 
-RUN python3 -m venv /opt/basalt/.venv \
-    && /opt/basalt/.venv/bin/pip install --no-cache-dir -r /opt/basalt/requirements.txt \
-    && /opt/basalt/.venv/bin/python /tmp/patch_ready.py /opt/basalt/serve/handler.py \
-    && rm -f /tmp/patch_ready.py \
-    && chmod +x /usr/local/bin/hf-entrypoint.sh /opt/basalt/bin/*
+RUN chmod +x /usr/local/bin/hf-entrypoint.sh /opt/basalt/bin/*
 
 ENV HOME=/tmp/basalt-data \
     PYTHONUNBUFFERED=1 \
